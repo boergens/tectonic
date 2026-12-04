@@ -98,8 +98,23 @@ pub unsafe extern "C" fn cacheGlyphBBox(font_id: u16, glyph_id: u16, bbox: *cons
 pub const LEFT_SIDE: i32 = 0;
 pub const RIGHT_SIDE: i32 = 1;
 
+/// The protrusion codes that `\lpcode` and `\rpcode` set for native fonts.
+///
+/// The keys are `(font_num, glyph)`, where `font_num` is the same per-run font
+/// number as in [`GLYPH_BOXES`], so [`clear_cp_codes`] empties these maps at
+/// the same time.
 static LEFT_PROT: Mutex<BTreeMap<(i32, u32), i32>> = Mutex::new(BTreeMap::new());
 static RIGHT_PROT: Mutex<BTreeMap<(i32, u32), i32>> = Mutex::new(BTreeMap::new());
+
+/// Forget every protrusion code.
+///
+/// Called at the end of each engine run, for the same reason as
+/// [`clear_glyph_boxes`]: a later pass in the same process must not see the
+/// codes that an earlier pass set for the font that then had this number.
+pub(crate) fn clear_cp_codes() {
+    LEFT_PROT.lock().unwrap().clear();
+    RIGHT_PROT.lock().unwrap().clear();
+}
 
 #[no_mangle]
 pub extern "C" fn set_cp_code(font_num: i32, code: u32, side: i32, value: i32) {
@@ -124,10 +139,11 @@ pub extern "C" fn get_cp_code(font_num: i32, code: u32, side: i32) -> i32 {
 mod tests {
     use super::*;
 
-    /// Glyph boxes are keyed by a per-run font number, so none may survive
-    /// the destruction of the font manager at the end of a run.
+    /// Glyph boxes and protrusion codes are keyed by a per-run font number,
+    /// so none may survive the destruction of the font manager at the end of
+    /// a run. This is one test because the maps are shared by all threads.
     #[test]
-    fn glyph_boxes_do_not_outlive_the_font_manager() {
+    fn font_number_caches_do_not_outlive_the_font_manager() {
         let cached = GlyphBBox {
             x_min: 0.0,
             y_min: -1.0,
@@ -136,14 +152,22 @@ mod tests {
         };
         let mut out = GlyphBBox::default();
 
+        // SAFETY: The pointers are to live locals, and this thread has no
+        // font manager that anything else could still be using.
         unsafe {
             cacheGlyphBBox(7, 9, &cached);
             assert_eq!(getCachedGlyphBBox(7, 9, &mut out), 1);
             assert_eq!(out, cached);
+            set_cp_code(7, 9, LEFT_SIDE, 123);
+            set_cp_code(7, 9, RIGHT_SIDE, 456);
+            assert_eq!(get_cp_code(7, 9, LEFT_SIDE), 123);
+            assert_eq!(get_cp_code(7, 9, RIGHT_SIDE), 456);
 
             manager::destroy_font_manager();
 
             assert_eq!(getCachedGlyphBBox(7, 9, &mut out), 0);
+            assert_eq!(get_cp_code(7, 9, LEFT_SIDE), 0);
+            assert_eq!(get_cp_code(7, 9, RIGHT_SIDE), 0);
         }
     }
 }

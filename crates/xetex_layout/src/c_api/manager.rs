@@ -20,8 +20,9 @@ pub extern "C" fn set_loaded_font_design_size(val: Fixed) {
 #[no_mangle]
 pub unsafe extern "C" fn destroy_font_manager() {
     FontManager::destroy();
-    // The glyph box cache is keyed by XeTeX's per-run font numbers.
+    // These caches are keyed by XeTeX's per-run font numbers.
     super::clear_glyph_boxes();
+    super::clear_cp_codes();
 }
 
 #[no_mangle]
