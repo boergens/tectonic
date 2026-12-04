@@ -623,13 +623,12 @@ fn valid_usvs() -> impl Iterator<Item = Usv> {
 }
 
 fn opentype_checksum(data: &[u8]) -> u32 {
-    let mut iter = data.chunks_exact(4);
-    let cs: Wrapping<u32> = iter
-        .by_ref()
+    let (chunks, rem) = data.as_chunks::<4>();
+    let cs: Wrapping<u32> = chunks
+        .iter()
         .map(|c| Wrapping(BigEndian::read_u32(c)))
         .sum();
 
-    let rem = iter.remainder();
     let mut padded = [0u8; 4];
     padded[..rem.len()].copy_from_slice(rem);
     (cs + Wrapping(BigEndian::read_u32(&padded[..]))).0
@@ -671,5 +670,18 @@ impl From<crate::assets::syntax::GlyphVariantMapping> for GlyphVariantMapping {
             usv: m.usv,
             variant_map_index: m.index,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::opentype_checksum;
+
+    #[test]
+    fn checksum_sums_big_endian_words_and_pads_the_last_one() {
+        assert_eq!(opentype_checksum(&[]), 0);
+        assert_eq!(opentype_checksum(&[0, 0, 0, 1, 0, 0, 0, 2]), 3);
+        assert_eq!(opentype_checksum(&[0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 2]), 1);
+        assert_eq!(opentype_checksum(&[1, 2, 3, 4, 5, 6]), 0x0608_0304);
     }
 }
