@@ -26,6 +26,10 @@ enum ArchiveKind {
 }
 
 /// A checked upstream archive for a particular Biber version and platform.
+///
+/// The URLs name the numbered directory of the release. SourceForge also
+/// has the newest release under `current`, but moves it when the next one
+/// arrives.
 struct Artifact<'a> {
     version: &'a str,
     platform: &'a str,
@@ -143,22 +147,43 @@ const ARTIFACTS: &[Artifact<'static>] = &[
     Artifact {
         version: "2.22",
         platform: "linux-x86_64-gnu",
-        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/current/binaries/Linux/biber-linux_x86_64.tar.gz",
+        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.22/binaries/Linux/biber-linux_x86_64.tar.gz",
         archive_sha256: "92d77e668aac41a45842846a1dfb3b857d42cbc4eadf45f4d23c338aeaf89734",
         archive_kind: ArchiveKind::TarGz,
     },
     Artifact {
         version: "2.22",
         platform: "windows-x86_64",
-        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/current/binaries/Windows/biber-MSWIN64.zip",
+        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.22/binaries/Windows/biber-MSWIN64.zip",
         archive_sha256: "b3be34ac97b34aae93a4bd46788a71c80e9dc803c2601cfe211d423b417f40f9",
         archive_kind: ArchiveKind::Zip,
     },
     Artifact {
         version: "2.22",
         platform: "macos-universal",
-        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/current/binaries/MacOS/biber-darwin_universal.tar.gz",
+        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.22/binaries/MacOS/biber-darwin_universal.tar.gz",
         archive_sha256: "b0dc9804c803057a65f8dd5399f4c10e8dde207678dc9806a90a9d232afa0f37",
+        archive_kind: ArchiveKind::TarGz,
+    },
+    Artifact {
+        version: "2.23",
+        platform: "linux-x86_64-gnu",
+        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.23/binaries/Linux/biber-linux_x86_64.tar.gz",
+        archive_sha256: "00570645d6e477aff25716f86ef35159951c01a0cbf03eedd8cc940d289518c6",
+        archive_kind: ArchiveKind::TarGz,
+    },
+    Artifact {
+        version: "2.23",
+        platform: "windows-x86_64",
+        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.23/binaries/Windows/biber-MSWIN64.zip",
+        archive_sha256: "2ffe45b8ba8400c31180140deb3cee52de1368fb6683da0846262594b942f1c7",
+        archive_kind: ArchiveKind::Zip,
+    },
+    Artifact {
+        version: "2.23",
+        platform: "macos-universal",
+        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.23/binaries/MacOS/biber-darwin_universal.tar.gz",
+        archive_sha256: "3535e8ed774d9250b9abe4fbe39a9907245c9a8c1cf065f2b46bef08b49a8bde",
         archive_kind: ArchiveKind::TarGz,
     },
 ];
@@ -314,39 +339,23 @@ fn download_verified_archive<B: GetUrlBackend>(
     root: &Path,
     backend: &mut B,
 ) -> Result<tempfile::NamedTempFile> {
-    let mut urls = vec![artifact.url.to_owned()];
-    // SourceForge moves the newest release from `current` into its numbered
-    // directory when the next version arrives. The checksum stays pinned.
-    if artifact.version == "2.22" {
-        urls.push(artifact.url.replace("/current/", "/2.22/"));
+    let url = artifact.url;
+    let mut archive = tempfile::NamedTempFile::new_in(root)?;
+    let response = backend
+        .get_url(url)
+        .with_context(|| format!("could not download Biber {} from {url}", artifact.version))?;
+    let bytes = std::io::copy(
+        &mut response.take(MAX_ARCHIVE_BYTES + 1),
+        archive.as_file_mut(),
+    )?;
+    if bytes > MAX_ARCHIVE_BYTES {
+        bail!("Biber archive from {url} exceeds the maximum allowed size");
     }
-
-    let mut last_error = None;
-    for url in urls {
-        let attempt = (|| -> Result<tempfile::NamedTempFile> {
-            let mut archive = tempfile::NamedTempFile::new_in(root)?;
-            let response = backend.get_url(&url).with_context(|| {
-                format!("could not download Biber {} from {url}", artifact.version)
-            })?;
-            let bytes = std::io::copy(
-                &mut response.take(MAX_ARCHIVE_BYTES + 1),
-                archive.as_file_mut(),
-            )?;
-            if bytes > MAX_ARCHIVE_BYTES {
-                bail!("Biber archive from {url} exceeds the maximum allowed size");
-            }
-            archive.flush()?;
-            if sha256_file(archive.path())? != artifact.archive_sha256 {
-                bail!("downloaded Biber archive from {url} failed SHA-256 verification");
-            }
-            Ok(archive)
-        })();
-        match attempt {
-            Ok(archive) => return Ok(archive),
-            Err(error) => last_error = Some(error),
-        }
+    archive.flush()?;
+    if sha256_file(archive.path())? != artifact.archive_sha256 {
+        bail!("downloaded Biber archive from {url} failed SHA-256 verification");
     }
-    Err(last_error.unwrap())
+    Ok(archive)
 }
 
 /// Resolve an upstream Biber binary if a vetted artifact exists for this host.
@@ -422,6 +431,7 @@ pub(crate) fn compatible_biber_version(biblatex: &str) -> Option<&'static str> {
         "20" => Some("2.20"),
         "21" => Some("2.21"),
         "22" => Some("2.22"),
+        "23" => Some("2.23"),
         _ => None,
     }
 }
@@ -441,7 +451,6 @@ mod tests {
     #[derive(Default)]
     struct FixtureBackend {
         archive: Vec<u8>,
-        archived_release: Option<Vec<u8>>,
         requests: usize,
     }
 
@@ -463,13 +472,8 @@ mod tests {
             Ok(url.to_owned())
         }
 
-        fn get_url(&mut self, url: &str) -> Result<Self::Response> {
+        fn get_url(&mut self, _url: &str) -> Result<Self::Response> {
             self.requests += 1;
-            if url.contains("/2.22/") {
-                if let Some(archive) = &self.archived_release {
-                    return Ok(Cursor::new(archive.clone()));
-                }
-            }
             Ok(Cursor::new(self.archive.clone()))
         }
 
@@ -515,33 +519,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut backend = FixtureBackend {
             archive,
-            archived_release: None,
             requests: 0,
         };
 
         let path = resolve_with_backend(&artifact, root.path(), false, &mut backend).unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"fixture biber");
-    }
-
-    #[test]
-    fn current_release_moves_to_numbered_directory() {
-        let archive = fixture_archive(b"fixture biber");
-        let hash = tectonic_io_base::digest::bytes_to_hex(&Sha256::digest(&archive));
-        let artifact = Artifact {
-            version: "2.22",
-            url: "https://example.invalid/current/biber.tar.gz",
-            ..fixture_artifact(&hash)
-        };
-        let root = tempfile::tempdir().unwrap();
-        let mut backend = FixtureBackend {
-            archive: fixture_archive(b"newer release"),
-            archived_release: Some(archive),
-            requests: 0,
-        };
-
-        let path = resolve_with_backend(&artifact, root.path(), false, &mut backend).unwrap();
-        assert_eq!(std::fs::read(path).unwrap(), b"fixture biber");
-        assert_eq!(backend.requests, 2);
     }
 
     #[test]
@@ -555,7 +537,8 @@ mod tests {
     fn selects_matching_biber_release() {
         assert_eq!(compatible_biber_version("3.17"), Some("2.17"));
         assert_eq!(compatible_biber_version("3.22a"), Some("2.22"));
-        assert_eq!(compatible_biber_version("3.23"), None);
+        assert_eq!(compatible_biber_version("3.23"), Some("2.23"));
+        assert_eq!(compatible_biber_version("3.24"), None);
     }
 
     #[test]
@@ -566,7 +549,6 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut backend = FixtureBackend {
             archive,
-            archived_release: None,
             requests: 0,
         };
 
@@ -592,7 +574,6 @@ mod tests {
         let artifact = fixture_artifact(&wrong_hash);
         let mut backend = FixtureBackend {
             archive: fixture_archive(b"fixture biber"),
-            archived_release: None,
             requests: 0,
         };
         assert!(resolve_with_backend(&artifact, root.path(), true, &mut backend).is_err());
