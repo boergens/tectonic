@@ -450,6 +450,103 @@ fn bibtex_multiple_aux_files() {
     success_or_panic(&output);
 }
 
+/// The document writes an index and reads its sorted form, so makeindex
+/// runs and TeX runs again to take the result in.
+#[test]
+fn makeindex_index() {
+    let fmt_arg = get_plain_format_arg();
+    let tempdir = setup_and_copy_files(&["makeindex_index.tex"]);
+    let output = run_tectonic(
+        tempdir.path(),
+        &[
+            &fmt_arg,
+            "--keep-logs",
+            "--keep-intermediates",
+            "makeindex_index.tex",
+        ],
+    );
+    success_or_panic(&output);
+
+    // What makeindex 2.17 writes for these entries.
+    let ind = fs::read_to_string(tempdir.path().join("makeindex_index.ind")).unwrap();
+    assert_eq!(
+        ind,
+        "\\begin{theindex}\n\n  \\item Alpha, 7\n  \\item alpha, 1--3\n\n  \\indexspace\n\n  \
+         \\item beta\n    \\subitem gamma, \\textbf{2}\n\n  \\indexspace\n\n  \\item zeta, 1\n\n\
+         \\end{theindex}\n"
+    );
+
+    let log = fs::read_to_string(tempdir.path().join("makeindex_index.log")).unwrap();
+    assert!(log.contains("The index was read"));
+    assert!(tempdir.path().join("makeindex_index.ilg").exists());
+}
+
+/// The index files are not results of the build: without
+/// `--keep-intermediates`, none of them is left behind.
+#[test]
+fn makeindex_index_is_intermediate() {
+    let fmt_arg = get_plain_format_arg();
+    let tempdir = setup_and_copy_files(&["makeindex_index.tex"]);
+    let output = run_tectonic(tempdir.path(), &[&fmt_arg, "makeindex_index.tex"]);
+    success_or_panic(&output);
+
+    assert!(tempdir.path().join("makeindex_index.pdf").exists());
+    for extension in ["idx", "ind", "ilg"] {
+        let name = format!("makeindex_index.{extension}");
+        assert!(!tempdir.path().join(&name).exists(), "{name} was written");
+    }
+}
+
+/// Nothing reads the sorted index, so nothing makes it.
+#[test]
+fn makeindex_unread() {
+    let fmt_arg = get_plain_format_arg();
+    let tempdir = setup_and_copy_files(&["makeindex_unread.tex"]);
+    let output = run_tectonic(
+        tempdir.path(),
+        &[&fmt_arg, "--keep-intermediates", "makeindex_unread.tex"],
+    );
+    success_or_panic(&output);
+
+    assert!(tempdir.path().join("makeindex_unread.idx").exists());
+    assert!(!tempdir.path().join("makeindex_unread.ind").exists());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("makeindex"));
+}
+
+/// The glossaries of the `glossaries` package: the `.aux` file names their
+/// files, the style file and the ordering. A glossary without entries gets
+/// what `makeglossaries` writes for it.
+#[test]
+fn makeindex_glossaries() {
+    let fmt_arg = get_plain_format_arg();
+    let tempdir = setup_and_copy_files(&["makeindex_glossaries.tex", "makeindex_glossaries.ist"]);
+    let output = run_tectonic(
+        tempdir.path(),
+        &[
+            &fmt_arg,
+            "--keep-logs",
+            "--keep-intermediates",
+            "makeindex_glossaries.tex",
+        ],
+    );
+    success_or_panic(&output);
+
+    // What `makeindex -l` writes: in letter ordering, the blank doesn't count.
+    let gls = fs::read_to_string(tempdir.path().join("makeindex_glossaries.gls")).unwrap();
+    assert_eq!(
+        gls,
+        "\n\\entry{sea}{3}\n\\entry{seal}{2}\n\\entry{sea lion}{1}\n"
+    );
+
+    let acr = fs::read_to_string(tempdir.path().join("makeindex_glossaries.acr")).unwrap();
+    assert_eq!(acr, "\\null\n");
+
+    let log = fs::read_to_string(tempdir.path().join("makeindex_glossaries.log")).unwrap();
+    assert!(log.contains("The glossary was read"));
+    assert!(log.contains("The list of acronyms was read"));
+    assert!(tempdir.path().join("makeindex_glossaries.glg").exists());
+}
+
 #[test]
 fn help_flag() {
     let output = run_tectonic(&PathBuf::from("."), &["-h"]);

@@ -1,0 +1,33 @@
+% Two glossaries as the glossaries package sets them up: the .aux file says
+% which files they are in, which style file to use and how to order them.
+\newwrite\out
+\immediate\openout\out=\jobname.aux\relax
+\immediate\write\out{\string\providecommand\string\@newglossary[4]{}}
+\immediate\write\out{\string\@newglossary{main}{glg}{gls}{glo}}
+\immediate\write\out{\string\@newglossary{acronym}{alg}{acr}{acn}}
+\immediate\write\out{\string\@istfilename{makeindex_glossaries.ist}}
+\immediate\write\out{\string\@glsorder{letter}}
+\immediate\closeout\out
+
+\immediate\openout\out=\jobname.glo\relax
+\immediate\write\out{\string\glossaryentry{sea lion}{1}}
+\immediate\write\out{\string\glossaryentry{seal}{2}}
+\immediate\write\out{\string\glossaryentry{sea}{3}}
+\immediate\closeout\out
+
+% No acronym is used.
+\immediate\openout\out=\jobname.acn\relax
+\immediate\closeout\out
+
+\newread\in
+\def\glossary#1#2{%
+  \openin\in=\jobname.#1\relax
+  \ifeof\in\else
+    \closein\in
+    \message{The #2 was read}
+    \begingroup \def\entry##1##2{\par ##1, ##2} \input \jobname.#1 \endgroup
+  \fi}
+\glossary{gls}{glossary}
+\glossary{acr}{list of acronyms}
+Text.
+\bye

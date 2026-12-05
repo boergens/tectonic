@@ -1,0 +1,26 @@
+% An index as LaTeX makes it: the entries go to the .idx file, and the
+% document reads the .ind file that makeindex makes of it.
+\newwrite\idx
+\immediate\openout\idx=\jobname.idx\relax
+\def\index#1#2{\immediate\write\idx{\string\indexentry{#1}{#2}}}
+\index{zeta}{1}
+\index{alpha}{1}
+\index{alpha}{2}
+\index{alpha}{3}
+\index{beta!gamma|textbf}{2}
+\index{Alpha}{7}
+\immediate\closeout\idx
+
+\newread\ind
+\openin\ind=\jobname.ind\relax
+\ifeof\ind\else
+  \closein\ind
+  \message{The index was read}
+  \begingroup
+  \def\begin#1{}\def\end#1{}\def\textbf#1{#1}
+  \let\item\par \let\subitem\par \let\indexspace\medskip
+  \input \jobname.ind
+  \endgroup
+\fi
+Text.
+\bye
