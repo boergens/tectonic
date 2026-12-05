@@ -58,6 +58,9 @@ pub(crate) struct Style {
     pub suffix_3p: String,
     pub suffix_mp: String,
     pub page_precedence: String,
+    /// Whether the style file sets `page_precedence`. makeindex orders the
+    /// types of page numbers differently when it doesn't.
+    pub page_precedence_is_set: bool,
     pub setpage_prefix: String,
     pub setpage_suffix: String,
 }
@@ -113,6 +116,7 @@ impl Default for Style {
             suffix_3p: String::new(),
             suffix_mp: String::new(),
             page_precedence: "rnaRA".to_owned(),
+            page_precedence_is_set: false,
             setpage_prefix: "\n  \\setcounter{page}{".to_owned(),
             setpage_suffix: "}\n".to_owned(),
         }
@@ -183,7 +187,10 @@ impl Style {
             "suffix_2p" => self.suffix_2p = value,
             "suffix_3p" => self.suffix_3p = value,
             "suffix_mp" => self.suffix_mp = value,
-            "page_precedence" => self.page_precedence = value,
+            "page_precedence" => {
+                self.page_precedence = value;
+                self.page_precedence_is_set = true;
+            }
             "setpage_prefix" => self.setpage_prefix = value,
             "setpage_suffix" => self.setpage_suffix = value,
             _ => {}

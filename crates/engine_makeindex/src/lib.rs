@@ -13,9 +13,9 @@
 //! pipeline and the common `nomencl` style. See `README.md` for the current
 //! scope and known follow-up work.
 
-mod generator;
-mod idx;
+mod gen;
 mod page;
+mod scan;
 mod sort;
 mod style;
 
@@ -53,25 +53,24 @@ impl MakeindexEngine {
     /// makeindex's default LaTeX style is used.
     pub fn process(&self, idx: &[u8], style: Option<&[u8]>) -> Result<MakeindexOutcome> {
         let style = style.map(style::Style::parse).unwrap_or_default();
-        let (entries, mut warnings) = idx::parse(idx, &style);
-        let accepted = entries.len();
-        let generated = generator::generate(entries, &style);
-        warnings.extend(generated.warnings);
+        let mut scanned = scan::scan(idx, &style);
+        sort::sort_entries(&mut scanned.entries);
+        let accepted = scanned.entries.len();
+        let generated = gen::generate(&scanned.entries, &style);
 
         let ilg = format!(
-            "This is makeindex, version 2.12 [tectonic].\n\
-             Scanning input file ... done ({} entries accepted, {} warnings).\n\
+            "This is makeindex, version 2.17 [tectonic].\n\
+             Scanning input file ... done ({} entries accepted, {} rejected).\n\
              Sorting entries... done.\n\
-             Output written in the index file.\n",
-            accepted,
-            warnings.len()
+             Generating output file ... done ({} warnings).\n",
+            accepted, scanned.rejected, generated.warnings
         );
 
         Ok(MakeindexOutcome {
-            ind: generated.ind.into_bytes(),
+            ind: generated.ind,
             ilg: ilg.into_bytes(),
             accepted,
-            warnings: warnings.len(),
+            warnings: scanned.rejected + generated.warnings,
         })
     }
 }
