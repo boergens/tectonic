@@ -1,0 +1,42 @@
+\begin{theindex}
+
+  \item \texttt{\$dollar}, 1
+  \item 9 lives, 1
+
+  \indexspace
+
+  \item 2, 1
+  \item 10, 1
+
+  \indexspace
+
+  \item Alpha, 2
+  \item alpha, 1--4, 9
+
+  \indexspace
+
+  \item beta, 3
+    \subitem gamma, 1
+      \subsubitem delta, 2
+  \item bold, \textbf{1}, 2
+
+  \indexspace
+
+  \item delta, \see{alpha}{1}
+
+  \indexspace
+
+  \item e mail, 9
+  \item e-mail, 9
+  \item email, 9
+  \item $\epsilon$, 4
+
+  \indexspace
+
+  \item range, 1--3
+
+  \indexspace
+
+  \item zeta, \textit{3, 4}
+
+\end{theindex}

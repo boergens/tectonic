@@ -1,0 +1,31 @@
+
+ \begin{theindex} 
+ \makeatletter\scan@allowedfalse
+{\bfseries\hfil Symbols\hfil}\nopagebreak
+
+  \item \verb*+\@+\pfill 7
+
+  \indexspace
+{\bfseries\hfil B\hfil}\nopagebreak
+
+  \item \verb*+\bar+\pfill \main{3}
+  \item {\ttfamily bar} (environment)\pfill \usage{1}
+
+  \indexspace
+{\bfseries\hfil E\hfil}\nopagebreak
+
+  \item environments:\efill 
+ \subitem {\ttfamily bar}\pfill \usage{1}
+
+  \indexspace
+{\bfseries\hfil F\hfil}\nopagebreak
+
+  \item \verb*+\foo+\pfill \usage{1}, \main{2}, 4--6
+
+  \indexspace
+{\bfseries\hfil Q\hfil}\nopagebreak
+
+  \item \verb*+\efill 
+ \subitem +\pfill 8
+
+ \end{theindex}

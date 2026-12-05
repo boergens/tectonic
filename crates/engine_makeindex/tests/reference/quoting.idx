@@ -1,0 +1,29 @@
+\indexentry{bang"!here}{1}
+\indexentry{at"@sign}{2}
+\indexentry{bar"|none}{3}
+\indexentry{quote""d}{4}
+\indexentry{f\"ur}{5}
+\indexentry{esc\!level}{6}
+\indexentry{back\\"!kept}{7}
+\indexentry{brace"{open}{8}
+\indexentry{brace\{kept}{9}
+\indexentry{nested {braces {in} keys}}{10}
+  \indexentry {blanks around} { 11 }
+\indexentry{trailing!}{12}
+\indexentry{two trailing!!}{13}
+\indexentry{empty actual@}{14}
+\indexentry{empty encap|}{15}
+junk \indexentry{rejected}{16}
+\indexentry{rejected}{17}{18}
+\indexentry{rejected}{19} x
+\indexentry{un{balanced}{20}
+\indexentry{}{21}
+\indexentry{!rejected}{22}
+\indexentry{@rejected}{23}
+\indexentry{a!!rejected}{24}
+\indexentry{a!b!c!rejected}{25}
+\indexentry{a@b@rejected}{26}
+\indexentry{a|b|rejected}{27}
+\indexentry{rejected}{}
+\indexentry{rejected}{1 2}
+\indexentry{rejected}{iVx}

@@ -1,0 +1,5 @@
+% German ordering needs another quote character than the double quote.
+quote '+'
+headings_flag 1
+heading_prefix "\n  \\heading{"
+heading_suffix "}"

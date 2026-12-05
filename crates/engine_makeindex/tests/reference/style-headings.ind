@@ -1,0 +1,49 @@
+\begin{theindex}
+\small
+
+  \heading{symbols}\nopagebreak
+
+  \item #symbol\dotfill 9.
+  \item 1st\dotfill 9.
+
+  \indexspace
+
+  \heading{numbers}\nopagebreak
+
+  \item 7\dotfill 9.
+  \item 42\dotfill 9.
+
+  \indexspace
+
+  \heading{a}\nopagebreak
+
+  \item alpha\dotfill iv, IV, 1.1f., 
+        \textbf{2.1}, 2.2ff., 
+        2.6--2.9, 3.1, 3.3, 3.5, d.
+
+  \indexspace
+
+  \heading{b}\nopagebreak
+
+  \item Beta\dotfill 6.
+    \firstsubitem one: 4.
+      \firstsubsubitem more; 5.
+    \subitem two: 6f..
+      \subsubitem again; 8.
+      \subsubitem more; 8.
+
+  \indexspace
+
+  \heading{g}\nopagebreak
+
+  \item gamma
+    \onlysubitem no parent page
+      \onlysubsubitem nor here; 9.
+
+  \indexspace
+
+  \heading{z}\nopagebreak
+
+  \item zeta\dotfill 9--12.
+
+\end{theindex}

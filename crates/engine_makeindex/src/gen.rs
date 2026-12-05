@@ -6,8 +6,9 @@
 use crate::{
     page::Page,
     scan::{Entry, RangeOp},
-    sort::compare_keys,
+    sort::{class, compare_keys, Class, Order},
     style::Style,
+    Options,
 };
 
 /// The output of one run.
@@ -27,17 +28,10 @@ enum Group {
 }
 
 fn group_of(key: &[u8]) -> Group {
-    match key.first() {
-        Some(c) if c.is_ascii_digit() => {
-            if key.iter().all(u8::is_ascii_digit) {
-                Group::Numbers
-            } else {
-                Group::Symbols
-            }
-        }
-        Some(c) if c.is_ascii_punctuation() => Group::Symbols,
-        Some(c) => Group::Other(c.to_ascii_lowercase()),
-        None => Group::Symbols,
+    match (class(key), key.first()) {
+        (Class::Number, _) => Group::Numbers,
+        (Class::Alpha, Some(first)) => Group::Other(first.to_ascii_lowercase()),
+        _ => Group::Symbols,
     }
 }
 
@@ -79,7 +73,7 @@ impl Writer<'_> {
 }
 
 /// Write the index for entries in sorted order.
-pub(crate) fn generate(entries: &[Entry], style: &Style) -> Generated {
+pub(crate) fn generate(entries: &[Entry], style: &Style, options: &Options) -> Generated {
     let mut writer = Writer {
         out: Vec::new(),
         count: 0,
@@ -161,7 +155,7 @@ pub(crate) fn generate(entries: &[Entry], style: &Style) -> Generated {
             writer.put_counted(entry.display(level));
         }
 
-        let pages = page_list(&entries[start..end], style, &mut warnings);
+        let pages = page_list(&entries[start..end], style, options, &mut warnings);
         if !pages.is_empty() {
             let delimiter = match entry.depth() {
                 1 => &style.delim_0,
@@ -229,7 +223,13 @@ struct Run<'a> {
 
 /// Turn the entries of one item, in sorted order, into the elements of its
 /// page list.
-fn page_list(entries: &[Entry], style: &Style, warnings: &mut usize) -> Vec<Vec<u8>> {
+fn page_list(
+    entries: &[Entry],
+    style: &Style,
+    options: &Options,
+    warnings: &mut usize,
+) -> Vec<Vec<u8>> {
+    let order = Order::of(options);
     let mut list = Vec::new();
     let mut run: Option<Run> = None;
     let mut previous: Option<&Entry> = None;
@@ -252,7 +252,7 @@ fn page_list(entries: &[Entry], style: &Style, warnings: &mut usize) -> Vec<Vec<
             .iter()
             .filter(|entry| entry.range == RangeOp::None)
             .collect();
-        plain.sort_by(|a, b| compare_keys(&a.encap, &b.encap));
+        plain.sort_by(|a, b| compare_keys(&a.encap, &b.encap, order));
         let mut plain = plain.into_iter();
         for entry in page {
             if entry.range == RangeOp::None {
@@ -323,8 +323,11 @@ fn page_list(entries: &[Entry], style: &Style, warnings: &mut usize) -> Vec<Vec<
 
         if let Some(current) = &mut run {
             if current.encap == entry.encap {
+                // Pages that follow each other go together, unless ranges
+                // are only made where the entries ask for them.
                 let same_page = current.last.same_as(&entry.page);
-                if same_page || current.last.precedes(&entry.page) {
+                let next_page = !options.explicit_ranges_only && current.last.precedes(&entry.page);
+                if same_page || next_page {
                     if !same_page {
                         current.last = &entry.page;
                     }
