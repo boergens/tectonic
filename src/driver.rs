@@ -1579,10 +1579,8 @@ impl GlossariesAux {
 /// tell their users to make:
 ///
 /// - `makeindex <name>.idx` for every index. As in makeindex, the style file
-///   is `<name>.mst` if there is one. For a document with the `doc` package,
-///   which is the documentation of a package, it is `gind.ist`. That package
-///   also has `<name>.glo` for the history of changes, which gets the style
-///   `gglo.ist` and becomes `<name>.gls`.
+///   is `<name>.mst` if there is one. The `doc` package uses `gind.ist` for
+///   the main index and `gglo.ist` for the history of changes in `<jobname>.glo`.
 /// - `makeindex <name>.nlo -s nomencl.ist -o <name>.nls` for the `nomencl`
 ///   package.
 /// - For the `glossaries` package, the runs of `makeglossaries`: one for
@@ -1618,14 +1616,8 @@ fn makeindex_jobs(
     };
 
     let mut jobs: Vec<MakeindexJob> = Vec::new();
-
-    // A style file for xindy means that the glossaries aren't for makeindex.
-    let glossaries_style = glossaries
-        .style
-        .as_ref()
-        .filter(|style| !style.ends_with(".xdy"));
-
-    if let Some(style) = glossaries_style {
+    let mut xindy_files = HashSet::new();
+    if let Some(style) = &glossaries.style {
         let has = |option: char| {
             glossaries
                 .extra_options
@@ -1636,6 +1628,13 @@ fn makeindex_jobs(
 
         for [log_ext, output_ext, input_ext] in &glossaries.glossaries {
             let input = format!("{jobname}.{input_ext}");
+            if style.ends_with(".xdy") {
+                // A generic run on an .idx or .glo must also leave a prebuilt
+                // xindy result available for TeX to read on its next pass.
+                xindy_files.insert(input);
+                xindy_files.insert(format!("{jobname}.{output_ext}"));
+                continue;
+            }
             if written.contains(&input) && !jobs.iter().any(|job| job.input == input) {
                 jobs.push(MakeindexJob {
                     letter_ordering: glossaries.letter_ordering || has('l'),
@@ -1650,39 +1649,26 @@ fn makeindex_jobs(
     }
 
     for input in written {
-        if jobs.iter().any(|job| &job.input == input) {
+        if xindy_files.contains(input) || jobs.iter().any(|job| &job.input == input) {
             continue;
         }
         let Some((stem, extension)) = input.rsplit_once('.') else {
             continue;
         };
 
-        match extension {
-            "idx" if uses_doc => jobs.push(job(
-                input,
-                "ind",
-                "ilg",
-                Some(("gind.ist".to_owned(), true)),
-            )),
-            "idx" => jobs.push(job(
-                input,
-                "ind",
-                "ilg",
-                Some((format!("{stem}.mst"), false)),
-            )),
-            "nlo" => jobs.push(job(
-                input,
-                "nls",
-                "ilg",
-                Some(("nomencl.ist".to_owned(), true)),
-            )),
-            "glo" if uses_doc => jobs.push(job(
-                input,
-                "gls",
-                "glg",
-                Some(("gglo.ist".to_owned(), true)),
-            )),
-            _ => {}
+        let candidate = match extension {
+            "idx" if uses_doc && stem == jobname => {
+                job(input, "ind", "ilg", Some(("gind.ist".to_owned(), true)))
+            }
+            "idx" => job(input, "ind", "ilg", Some((format!("{stem}.mst"), false))),
+            "nlo" => job(input, "nls", "ilg", Some(("nomencl.ist".to_owned(), true))),
+            "glo" if uses_doc && stem == jobname => {
+                job(input, "gls", "glg", Some(("gglo.ist".to_owned(), true)))
+            }
+            _ => continue,
+        };
+        if !xindy_files.contains(&candidate.output) {
+            jobs.push(candidate);
         }
     }
 
@@ -2303,7 +2289,19 @@ impl ProcessingSession {
             .tex_aux_path
             .strip_suffix(".aux")
             .unwrap_or(&self.tex_aux_path);
-        let uses_doc = self.bs.events.contains_key("doc.sty");
+        // LaTeX records a package declaration in the main log. An I/O event
+        // for doc.sty also occurs when a document only tests for its existence.
+        let uses_doc = {
+            let files = self.bs.mem.files.borrow();
+            (files.contains_key(&format!("{jobname}.idx"))
+                || files.contains_key(&format!("{jobname}.glo")))
+                && files.get(&format!("{jobname}.log")).is_some_and(|file| {
+                    file.data.split(|&b| b == b'\n').any(|line| {
+                        line.strip_prefix(b"Package: doc")
+                            .is_some_and(|tail| tail.first().is_none_or(u8::is_ascii_whitespace))
+                    })
+                })
+        };
         let jobs = makeindex_jobs(&written, jobname, &glossaries, uses_doc);
 
         // An attempt to open a file that does not exist is recorded as a read
@@ -2994,10 +2992,15 @@ mod makeindex_tests {
     #[test]
     fn documentation_of_a_package() {
         assert_eq!(
-            summary(&["main.idx", "main.glo"], &GlossariesAux::default(), true),
+            summary(
+                &["main.idx", "main.glo", "names.idx", "names.glo"],
+                &GlossariesAux::default(),
+                true,
+            ),
             [
                 row("main.glo", "main.gls", "main.glg", "gglo.ist"),
                 row("main.idx", "main.ind", "main.ilg", "gind.ist"),
+                row("names.idx", "names.ind", "names.ilg", "names.mst"),
             ]
         );
     }
@@ -3055,8 +3058,20 @@ mod makeindex_tests {
     fn glossaries_for_xindy_are_left_alone() {
         let mut aux = GlossariesAux::default();
         aux.scan(
-            b"\\@newglossary{main}{glg}{gls}{glo}\n\\@istfilename{main.xdy}\n\\@glsorder{word}\n",
+            b"\\@newglossary{main}{glg}{gls}{glo}\n\\@newglossary{index}{ilg}{ind}{idx}\n\
+              \\@istfilename{main.xdy}\n\\@glsorder{word}\n",
         );
-        assert!(summary(&["main.glo"], &aux, false).is_empty());
+        for uses_doc in [false, true] {
+            assert_eq!(
+                summary(&["main.glo", "main.idx", "other.idx"], &aux, uses_doc),
+                [row("other.idx", "other.ind", "other.ilg", "other.mst")]
+            );
+        }
+
+        // A different input extension may still designate the ordinary .ind
+        // as xindy's output, including when only the prebuilt result exists.
+        let mut aux = GlossariesAux::default();
+        aux.scan(b"\\@newglossary{index}{ilg}{ind}{xin}\n\\@istfilename{main.xdy}\n");
+        assert!(summary(&["main.idx"], &aux, false).is_empty());
     }
 }
