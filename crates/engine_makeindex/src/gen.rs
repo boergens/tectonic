@@ -41,33 +41,40 @@ fn group_of(key: &[u8]) -> Group {
     }
 }
 
-/// The output and the length of its last line, which decides where the page
-/// lists wrap.
+/// The output, and how long makeindex takes its last line to be, which
+/// decides where the page lists wrap.
+///
+/// That length is not the true one. makeindex adds up the lengths of the
+/// strings that it writes for an item: the item command, with any line ends
+/// in it, the key, the delimiter and the page numbers. After a wrap it is
+/// `indent_length` plus the length of `indent_space`. And `delim_t` counts
+/// for the item that follows it.
 struct Writer<'a> {
     out: Vec<u8>,
-    column: usize,
+    count: usize,
     style: &'a Style,
 }
 
 impl Writer<'_> {
+    /// Write text that doesn't count.
     fn put(&mut self, text: &[u8]) {
         self.out.extend_from_slice(text);
-        match text.iter().rposition(|&c| c == b'\n') {
-            Some(newline) => self.column = text.len() - newline - 1,
-            None => self.column += text.len(),
-        }
+    }
+
+    fn put_counted(&mut self, text: &[u8]) {
+        self.out.extend_from_slice(text);
+        self.count += text.len();
     }
 
     /// Write one element of a page list, on a new line if the current one
-    /// would reach `line_max`.
+    /// would get longer than `line_max`.
     fn put_page(&mut self, text: &[u8]) {
-        if self.column + text.len() >= self.style.line_max {
+        if self.count + text.len() > self.style.line_max {
             self.out.push(b'\n');
-            self.out
-                .extend_from_slice(self.style.indent_space.as_bytes());
-            self.column = self.style.indent_length;
+            self.out.extend_from_slice(&self.style.indent_space);
+            self.count = self.style.indent_length + self.style.indent_space.len();
         }
-        self.put(text);
+        self.put_counted(text);
     }
 }
 
@@ -75,7 +82,7 @@ impl Writer<'_> {
 pub(crate) fn generate(entries: &[Entry], style: &Style) -> Generated {
     let mut writer = Writer {
         out: Vec::new(),
-        column: 0,
+        count: 0,
         style,
     };
     let mut warnings = 0;
@@ -86,9 +93,10 @@ pub(crate) fn generate(entries: &[Entry], style: &Style) -> Generated {
             warnings,
         };
     }
-    writer.put(style.preamble.as_bytes());
+    writer.put(&style.preamble);
 
     let mut previous: Option<&Entry> = None;
+    let mut previous_is_single = false;
     let mut start = 0;
     while start < entries.len() {
         let entry = &entries[start];
@@ -114,22 +122,27 @@ pub(crate) fn generate(entries: &[Entry], style: &Style) -> Generated {
             let previous_group = previous.map(|previous| group_of(&previous.sort[0]));
             if previous_group != Some(group) {
                 if previous.is_some() {
-                    writer.put(style.group_skip.as_bytes());
+                    writer.put(&style.group_skip);
                 }
                 if let Some(heading) = heading(group, style) {
                     writer.put(&heading);
                 }
+                writer.count = 0;
             }
         }
 
         for level in changed..entry.depth() {
             // An item that follows another one of its level has a sibling
             // before it. Otherwise it is the first below its parent, which
-            // has page numbers only if it is the item before.
-            let has_sibling =
-                level == changed && previous.is_some_and(|previous| previous.depth() > level);
-            let parent_has_pages =
+            // has page numbers only if it is the item before. makeindex then
+            // uses the command for a parent with page numbers only if that
+            // parent has a single entry, and the one for siblings if not.
+            let after_parent =
                 level == changed && previous.is_some_and(|previous| previous.depth() == level);
+            let has_sibling = (level == changed
+                && previous.is_some_and(|previous| previous.depth() > level))
+                || (after_parent && !previous_is_single);
+            let parent_has_pages = after_parent && previous_is_single;
             let item = match (level, has_sibling, parent_has_pages) {
                 (0, _, _) => &style.item_0,
                 (1, true, _) => &style.item_1,
@@ -139,8 +152,13 @@ pub(crate) fn generate(entries: &[Entry], style: &Style) -> Generated {
                 (_, false, true) => &style.item_12,
                 (_, false, false) => &style.item_x2,
             };
-            writer.put(item.as_bytes());
-            writer.put(entry.display(level));
+            // Only the first command of an item is counted on top of what
+            // is left of the item before.
+            if level > changed {
+                writer.count = 0;
+            }
+            writer.put_counted(item);
+            writer.put_counted(entry.display(level));
         }
 
         let pages = page_list(&entries[start..end], style, &mut warnings);
@@ -150,21 +168,27 @@ pub(crate) fn generate(entries: &[Entry], style: &Style) -> Generated {
                 2 => &style.delim_1,
                 _ => &style.delim_2,
             };
-            writer.put(delimiter.as_bytes());
+            writer.put_counted(delimiter);
             for (index, page) in pages.iter().enumerate() {
                 if index > 0 {
-                    writer.put(style.delim_n.as_bytes());
+                    writer.put_counted(&style.delim_n);
                 }
                 writer.put_page(page);
             }
-            writer.put(style.delim_t.as_bytes());
+            writer.count = 0;
+            writer.put_counted(&style.delim_t);
         }
 
         previous = Some(entry);
+        previous_is_single = entries[start..end].iter().all(|other| {
+            other.page.same_as(&entry.page)
+                && other.encap == entry.encap
+                && other.range == entry.range
+        });
         start = end;
     }
 
-    writer.put(style.postamble.as_bytes());
+    writer.put(&style.postamble);
     Generated {
         ind: writer.out,
         warnings,
@@ -177,16 +201,16 @@ fn heading(group: Group, style: &Style) -> Option<Vec<u8>> {
     }
     let upper = style.headings_flag > 0;
     let name = match group {
-        Group::Symbols if upper => style.symhead_positive.clone().into_bytes(),
-        Group::Symbols => style.symhead_negative.clone().into_bytes(),
-        Group::Numbers if upper => style.numhead_positive.clone().into_bytes(),
-        Group::Numbers => style.numhead_negative.clone().into_bytes(),
+        Group::Symbols if upper => style.symhead_positive.clone(),
+        Group::Symbols => style.symhead_negative.clone(),
+        Group::Numbers if upper => style.numhead_positive.clone(),
+        Group::Numbers => style.numhead_negative.clone(),
         Group::Other(c) if upper => vec![c.to_ascii_uppercase()],
         Group::Other(c) => vec![c],
     };
-    let mut heading = style.heading_prefix.clone().into_bytes();
+    let mut heading = style.heading_prefix.clone();
     heading.extend(name);
-    heading.extend(style.heading_suffix.as_bytes());
+    heading.extend(&style.heading_suffix);
     Some(heading)
 }
 
@@ -255,8 +279,12 @@ fn page_list(entries: &[Entry], style: &Style, warnings: &mut usize) -> Vec<Vec<
             let breaks = before.is_some_and(|before| !before.page.same_numbering(&entry.page))
                 || !current.last.same_section(&entry.page);
             if breaks {
+                // makeindex measures the range that ends here up to the
+                // entry before this one, which can be an opening operator
+                // that it has ignored.
                 *warnings += 1;
-                list.push(flush(current, style));
+                let reach = before.map_or(current.last, |before| &before.page);
+                list.push(flush(current, reach, style));
                 run = Some(Run {
                     first: &entry.page,
                     last: &entry.page,
@@ -268,14 +296,21 @@ fn page_list(entries: &[Entry], style: &Style, warnings: &mut usize) -> Vec<Vec<
             }
 
             // The range reaches at least this page. An entry inside it that
-            // has its own encapsulator is also printed.
+            // has its own encapsulator is also printed, once.
             current.last = &entry.page;
             current.explicit = true;
             if op == RangeOp::Close {
                 current.open = false;
             } else if !entry.encap.is_empty() && entry.encap != current.encap {
                 *warnings += 1;
-                list.push(encapsulate(&entry.page.text, &entry.encap, style));
+                let repeated = before.is_some_and(|before| {
+                    before.range == RangeOp::None
+                        && before.encap == entry.encap
+                        && before.page.same_as(&entry.page)
+                });
+                if !repeated {
+                    list.push(encapsulate(&entry.page.text, &entry.encap, style));
+                }
             }
             continue;
         }
@@ -300,7 +335,7 @@ fn page_list(entries: &[Entry], style: &Style, warnings: &mut usize) -> Vec<Vec<
                 // Two encapsulators for one page.
                 *warnings += 1;
             }
-            list.push(flush(current, style));
+            list.push(flush(current, current.last, style));
         }
 
         run = Some(Run {
@@ -316,13 +351,17 @@ fn page_list(entries: &[Entry], style: &Style, warnings: &mut usize) -> Vec<Vec<
         if run.open {
             *warnings += 1;
         }
-        list.push(flush(run, style));
+        list.push(flush(run, run.last, style));
     }
     list
 }
 
 /// The page list element for a finished run.
-fn flush(run: &Run, style: &Style) -> Vec<u8> {
+///
+/// Two pages that follow each other are not a range. Where a range is broken
+/// off, makeindex decides that by `reach`, the page of the entry before the
+/// break, which can be further on than the last page of the run.
+fn flush(run: &Run, reach: &Page, style: &Style) -> Vec<u8> {
     let first = &run.first.text;
     let last = &run.last.text;
 
@@ -331,22 +370,24 @@ fn flush(run: &Run, style: &Style) -> Vec<u8> {
     }
 
     let two_pages = run.first.precedes(run.last);
-    if two_pages && !run.explicit && style.suffix_2p.is_empty() {
-        // Two pages that follow each other are not a range, but they stay
-        // together on a line and inside one encapsulator.
+    if two_pages && run.first.precedes(reach) && !run.explicit && style.suffix_2p.is_empty() {
+        // They stay together on a line and inside one encapsulator.
         let mut both = first.clone();
-        both.extend(style.delim_n.as_bytes());
+        both.extend(&style.delim_n);
         both.extend(last);
         return encapsulate(&both, run.encap, style);
     }
 
+    let three_pages = run.first.distance_to(run.last) == Some(2);
     let mut range = first.clone();
     if two_pages && !style.suffix_2p.is_empty() {
-        range.extend(style.suffix_2p.as_bytes());
+        range.extend(&style.suffix_2p);
+    } else if three_pages && !style.suffix_3p.is_empty() {
+        range.extend(&style.suffix_3p);
     } else if !two_pages && !style.suffix_mp.is_empty() {
-        range.extend(style.suffix_mp.as_bytes());
+        range.extend(&style.suffix_mp);
     } else {
-        range.extend(style.delim_r.as_bytes());
+        range.extend(&style.delim_r);
         range.extend(last);
     }
     encapsulate(&range, run.encap, style)
@@ -357,10 +398,10 @@ fn encapsulate(pages: &[u8], encap: &[u8], style: &Style) -> Vec<u8> {
     if encap.is_empty() {
         return pages.to_vec();
     }
-    let mut out = style.encap_prefix.clone().into_bytes();
+    let mut out = style.encap_prefix.clone();
     out.extend(encap);
-    out.extend(style.encap_infix.as_bytes());
+    out.extend(&style.encap_infix);
     out.extend(pages);
-    out.extend(style.encap_suffix.as_bytes());
+    out.extend(&style.encap_suffix);
     out
 }

@@ -85,19 +85,17 @@ struct Syntax {
 
 impl Syntax {
     fn new(style: &Style) -> Syntax {
-        // makeindex works on bytes. A style can only set these to one byte.
-        let byte = |c: char| u8::try_from(u32::from(c)).unwrap_or(b'?');
         Syntax {
-            keyword: style.keyword.clone().into_bytes(),
-            arg_open: byte(style.arg_open),
-            arg_close: byte(style.arg_close),
-            quote: byte(style.quote),
-            escape: byte(style.escape),
-            level: byte(style.level),
-            actual: byte(style.actual),
-            encap: byte(style.encap),
-            range_open: byte(style.range_open),
-            range_close: byte(style.range_close),
+            keyword: style.keyword.clone(),
+            arg_open: style.arg_open,
+            arg_close: style.arg_close,
+            quote: style.quote,
+            escape: style.escape,
+            level: style.level,
+            actual: style.actual,
+            encap: style.encap,
+            range_open: style.range_open,
+            range_close: style.range_close,
         }
     }
 }
@@ -112,12 +110,12 @@ enum Line {
 /// the others are kept, as makeindex does.
 pub(crate) fn scan(data: &[u8], style: &Style) -> Scanned {
     let syntax = Syntax::new(style);
-    let precedence = if style.page_precedence_is_set {
-        Precedence::from_style(style.page_precedence.as_bytes())
+    let precedence = if style.from_file {
+        Precedence::from_style(&style.page_precedence)
     } else {
         Precedence::default_blocks()
     };
-    let mut pages = PageScanner::new(&precedence, style.page_compositor.as_bytes());
+    let mut pages = PageScanner::new(&precedence, &style.page_compositor);
 
     let mut scanned = Scanned {
         entries: Vec::new(),

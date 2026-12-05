@@ -129,17 +129,21 @@ impl Page {
         self.numbers == other.numbers
     }
 
-    /// Whether `other` is the page right after this one: the same type, and
-    /// the same fields but for a last one that is one higher.
+    /// How many pages `other` is after this one, if it is of the same type
+    /// and has the same fields but for a higher last one.
+    pub fn distance_to(&self, other: &Page) -> Option<u64> {
+        let (last, start) = self.numbers.split_last()?;
+        let (other_last, other_start) = other.numbers.split_last()?;
+        if self.page_type == other.page_type && start == other_start {
+            other_last.checked_sub(*last)
+        } else {
+            None
+        }
+    }
+
+    /// Whether `other` is the page right after this one.
     pub fn precedes(&self, other: &Page) -> bool {
-        let (Some((last, start)), Some((other_last, other_start))) =
-            (self.numbers.split_last(), other.numbers.split_last())
-        else {
-            return false;
-        };
-        self.page_type == other.page_type
-            && start == other_start
-            && last.checked_add(1) == Some(*other_last)
+        self.distance_to(other) == Some(1)
     }
 
     /// Whether the two use the same type of numbering.

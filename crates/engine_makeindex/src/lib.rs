@@ -70,7 +70,7 @@ impl MakeindexEngine {
             ind: generated.ind,
             ilg: ilg.into_bytes(),
             accepted,
-            warnings: scanned.rejected + generated.warnings,
+            warnings: style.errors + scanned.rejected + generated.warnings,
         })
     }
 }
