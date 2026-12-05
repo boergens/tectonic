@@ -1,0 +1,12 @@
+% In the manner of the style of the nomencl package.
+keyword    "\\nomenclatureentry"
+quote '%'
+preamble   "\n\\begin{thenomenclature} \n"%
+postamble  "\n\n\\end{thenomenclature}\n" group_skip "\n"
+delim_0    ""
+delim_1    ""
+delim_2    ""
+headings_flag  1
+heading_prefix "\\nomgroup{"
+heading_suffix "}"
+line_max 1000

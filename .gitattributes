@@ -4,3 +4,6 @@
 *.tex   eol=lf
 *.bbl   eol=lf
 *.blg   eol=lf
+*.idx   eol=lf
+*.ind   eol=lf
+*.ist   eol=lf

@@ -1,0 +1,10 @@
+\indexentry{foo=\verb!*+\foo+|usage}{1}
+\indexentry{bar=\verb!*+\bar+|main}{3}
+\indexentry{foo=\verb!*+\foo+|main}{2}
+\indexentry{foo=\verb!*+\foo+}{4}
+\indexentry{foo=\verb!*+\foo+}{5}
+\indexentry{foo=\verb!*+\foo+}{6}
+\indexentry{environments:>bar={\ttfamily bar}|usage}{1}
+\indexentry{bar={\ttfamily bar} (environment)|usage}{1}
+\indexentry{"@=\verb!*+\@+}{7}
+\indexentry{quoted!>=\verb!*+>+}{8}

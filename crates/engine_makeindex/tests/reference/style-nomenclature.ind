@@ -1,0 +1,11 @@
+
+\begin{thenomenclature} 
+\nomgroup{A}
+  \item [{100\%}]\begingroup A percent sign\nomeqref {0}\nompageref{2}
+  \item [{\(\alpha\)}]\begingroup Fine-structure constant\nomeqref {0}\nompageref{1}
+  \item [{\(c\)}]\begingroup Speed of light in a vacuum\nomeqref {0}\nompageref{1, 2}
+  \item [{\(h\)}]\begingroup Planck constant\nomeqref {0}\nompageref{1}
+\nomgroup{B}
+  \item [{\(\beta\)}]\begingroup A ``quoted'' thing, with comma\nomeqref {0}\nompageref{1}
+
+\end{thenomenclature}

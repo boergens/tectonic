@@ -6,6 +6,7 @@
 use crate::{
     page::{Page, PageScanner, Precedence},
     style::Style,
+    Options,
 };
 
 /// An index has items, subitems and subsubitems.
@@ -66,7 +67,9 @@ impl Entry {
 /// The result of reading an `.idx` file.
 pub(crate) struct Scanned {
     pub entries: Vec<Entry>,
-    pub rejected: usize,
+
+    /// The numbers of the input lines that are not an entry.
+    pub rejected: Vec<usize>,
 }
 
 /// The characters with a special meaning in the input, as bytes.
@@ -81,11 +84,19 @@ struct Syntax {
     encap: u8,
     range_open: u8,
     range_close: u8,
+
+    /// Whether blanks in the keys are compressed.
+    compress: bool,
+
+    /// Whether the keys are for German ordering.
+    german: bool,
 }
 
 impl Syntax {
-    fn new(style: &Style) -> Syntax {
+    fn new(style: &Style, options: &Options) -> Syntax {
         Syntax {
+            compress: options.compress_blanks,
+            german: options.german_ordering,
             keyword: style.keyword.clone(),
             arg_open: style.arg_open,
             arg_close: style.arg_close,
@@ -108,8 +119,8 @@ enum Line {
 
 /// Read all entries. A line that isn't a well-formed entry is rejected and
 /// the others are kept, as makeindex does.
-pub(crate) fn scan(data: &[u8], style: &Style) -> Scanned {
-    let syntax = Syntax::new(style);
+pub(crate) fn scan(data: &[u8], style: &Style, options: &Options) -> Scanned {
+    let syntax = Syntax::new(style, options);
     let precedence = if style.from_file {
         Precedence::from_style(&style.page_precedence)
     } else {
@@ -119,12 +130,12 @@ pub(crate) fn scan(data: &[u8], style: &Style) -> Scanned {
 
     let mut scanned = Scanned {
         entries: Vec::new(),
-        rejected: 0,
+        rejected: Vec::new(),
     };
     for (index, line) in data.split(|&c| c == b'\n').enumerate() {
         match scan_line(line, &syntax, &mut pages, index + 1) {
             Line::Blank => {}
-            Line::Rejected => scanned.rejected += 1,
+            Line::Rejected => scanned.rejected.push(index + 1),
             Line::Accepted(entry) => scanned.entries.push(*entry),
         }
     }
@@ -223,6 +234,10 @@ struct Key {
 
 /// Split the first argument into its levels, its sort and actual keys and
 /// its encapsulator.
+///
+/// When blanks are compressed, a blank or tab that follows another blank, or
+/// that starts a part, is left out, unless it is quoted. Then a blank at the
+/// end of a part is taken off, quoted or not.
 fn scan_key(key: &[u8], syntax: &Syntax) -> Option<Key> {
     let mut sort: [Vec<u8>; MAX_LEVELS] = Default::default();
     let mut actual: [Vec<u8>; MAX_LEVELS] = Default::default();
@@ -258,9 +273,6 @@ fn scan_key(key: &[u8], syntax: &Syntax) -> Option<Key> {
             }
             if c == syntax.encap {
                 encap = Some(Vec::new());
-            } else if sort[level].is_empty() {
-                // "!b", "a!!b" and "@a" have a field that is missing.
-                return None;
             } else if c == syntax.actual {
                 if in_actual {
                     return None;
@@ -273,13 +285,48 @@ fn scan_key(key: &[u8], syntax: &Syntax) -> Option<Key> {
                 }
                 in_actual = false;
             }
+        } else if syntax.compress && matches!(c, b' ' | b'\t') {
+            if !matches!(target.last(), None | Some(b' ' | b'\t')) {
+                target.push(b' ');
+            }
         } else {
             target.push(c);
         }
     }
 
-    if sort[0].is_empty() {
+    if syntax.compress {
+        let parts = sort
+            .iter_mut()
+            .chain(actual.iter_mut())
+            .chain(encap.as_mut());
+        for part in parts {
+            if matches!(part.last(), Some(b' ' | b'\t')) {
+                part.pop();
+            }
+        }
+    }
+
+    // A level can only be empty if those below it are. "!b", "a!!b" and "@a"
+    // have a field that is missing; "a!" and "a!!" do not.
+    let depth = sort.iter().take_while(|key| !key.is_empty()).count();
+    let missing =
+        (depth..MAX_LEVELS).any(|level| !sort[level].is_empty() || !actual[level].is_empty());
+    if depth == 0 || missing {
         return None;
+    }
+
+    // German ordering sorts the shorthands for umlauts as the letters that
+    // they stand for. The key is still printed as it was written.
+    if syntax.german {
+        for level in 0..depth {
+            let expanded = expand_umlauts(&sort[level]);
+            if expanded != sort[level] {
+                let written = std::mem::replace(&mut sort[level], expanded);
+                if actual[level].is_empty() {
+                    actual[level] = written;
+                }
+            }
+        }
     }
 
     let mut encap = encap.unwrap_or_default();
@@ -300,12 +347,30 @@ fn scan_key(key: &[u8], syntax: &Syntax) -> Option<Key> {
     })
 }
 
+/// Write the shorthands `"a`, `"o`, `"u` and `"s` out as ae, oe, ue and ss.
+fn expand_umlauts(key: &[u8]) -> Vec<u8> {
+    let mut expanded = Vec::with_capacity(key.len() + 2);
+    let mut index = 0;
+    while let Some(&c) = key.get(index) {
+        index += 1;
+        match key.get(index) {
+            Some(&next) if c == b'"' && b"aouAOUs".contains(&next) => {
+                expanded.push(next);
+                expanded.push(if next == b's' { b's' } else { b'e' });
+                index += 1;
+            }
+            _ => expanded.push(c),
+        }
+    }
+    expanded
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn scan_text(text: &str) -> Scanned {
-        scan(text.as_bytes(), &Style::default())
+        scan(text.as_bytes(), &Style::default(), &Options::default())
     }
 
     /// The printed levels, the encapsulator and the page of each entry.
@@ -369,8 +434,18 @@ mod tests {
     #[test]
     fn tolerates_blanks_and_empty_trailing_fields() {
         assert_eq!(
-            summary("  \\indexentry {a!} { 2 }\n\\indexentry{b@}{3}\n\\indexentry{c|}{4}\n\n"),
-            ["a || 2", "b || 3", "c || 4"]
+            summary(
+                "  \\indexentry {a!} { 2 }\n\\indexentry{b@}{3}\n\\indexentry{c|}{4}\n\n\
+                 \\indexentry{d!!}{5}\n\\indexentry{e!f!}{6}\n\\indexentry{g@!h}{7}\n"
+            ),
+            [
+                "a || 2",
+                "b || 3",
+                "c || 4",
+                "d || 5",
+                "e ! f || 6",
+                "g ! h || 7"
+            ]
         );
     }
 
@@ -389,6 +464,8 @@ mod tests {
             "\\indexentry{@a}{1}",
             "\\indexentry{x!@y}{1}",
             "\\indexentry{a!b!c!d}{1}",
+            "\\indexentry{a!b!!}{1}",
+            "\\indexentry{a!!b}{1}",
             "\\indexentry{a@b@c}{1}",
             "\\indexentry{a|b|c}{1}",
             "\\indexentry{a|b!c}{1}",
@@ -397,6 +474,6 @@ mod tests {
         ];
         let scanned = scan_text(&rejected.join("\n"));
         assert!(scanned.entries.is_empty());
-        assert_eq!(scanned.rejected, rejected.len());
+        assert_eq!(scanned.rejected, (1..=rejected.len()).collect::<Vec<_>>());
     }
 }

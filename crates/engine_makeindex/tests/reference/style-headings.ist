@@ -1,0 +1,28 @@
+% A style with headings and with a setting for nearly everything.
+preamble "\\begin{theindex}\n\\small\n"
+postamble "\n\n\\end{theindex}\n"
+group_skip "\n\n  \\indexspace\n"
+headings_flag -1
+heading_prefix "\n  \\heading{"   heading_suffix "}\\nopagebreak\n"
+symhead_negative "symbols"  numhead_negative "numbers"
+item_0 "\n  \\item "
+item_1 "\n    \\subitem "
+item_2
+   "\n      \\subsubitem "
+item_01 "\n    \\firstsubitem "  item_x1 "\n    \\onlysubitem "
+item_12 "\n      \\firstsubsubitem "  item_x2 "\n      \\onlysubsubitem "
+delim_0 "\\dotfill "
+delim_1 ": "
+delim_2 "; "
+delim_n ", "    % between pages
+delim_r "--"
+delim_t "."
+encap_prefix "\\"  encap_infix "{"  encap_suffix "}"
+page_compositor "."
+page_precedence "rRnaA"
+line_max 44
+indent_space "        "
+indent_length 8
+suffix_2p "f."
+suffix_3p "ff."
+unknown_specifier "skipped with its line"

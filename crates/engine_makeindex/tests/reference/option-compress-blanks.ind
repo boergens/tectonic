@@ -1,0 +1,33 @@
+\begin{theindex}
+
+  \item  quoted blank kept, 13
+
+  \indexspace
+
+  \item a b, 1, 2
+
+  \indexspace
+
+  \item encap, \text bf{8}
+  \item end, 11
+
+  \indexspace
+
+  \item lead, 3, 12
+
+  \indexspace
+
+  \item range, 14--16
+
+  \indexspace
+
+  \item actual key, 6
+
+  \indexspace
+
+  \item tab x, 5
+  \item top level
+    \subitem second level, 7
+  \item trail, 4
+
+\end{theindex}
