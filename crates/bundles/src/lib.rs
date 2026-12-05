@@ -15,7 +15,11 @@
 //!   useful for testing and lightweight usage.
 //! - [`zip::ZipBundle`] for a ZIP-format bundle.
 
-use std::{fmt::Debug, io::Read, path::PathBuf};
+use std::{
+    fmt::Debug,
+    io::Read,
+    path::{Component, Path, PathBuf},
+};
 use tectonic_errors::{prelude::bail, Result};
 use tectonic_io_base::{digest::DigestData, InputHandle, IoProvider, OpenResult};
 use tectonic_status_base::StatusBackend;
@@ -238,6 +242,15 @@ pub fn detect_bundle(
 ) -> Result<Option<Box<dyn Bundle>>> {
     use url::Url;
 
+    // A Windows drive letter is also a valid URL scheme. Recognize native
+    // path prefixes before asking the URL parser to interpret the source.
+    if matches!(
+        Path::new(&source).components().next(),
+        Some(Component::Prefix(_))
+    ) {
+        return bundle_from_path(source.into());
+    }
+
     // Parse URL and detect bundle type
     if let Ok(url) = Url::parse(&source) {
         if url.scheme() == "https" || url.scheme() == "http" {
@@ -342,4 +355,24 @@ pub fn get_fallback_bundle(format_version: u32, only_cached: bool) -> Result<Box
         bail!("could not open default bundle")
     }
     Ok(bundle.unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect_bundle;
+
+    #[test]
+    fn opens_a_local_bundle_by_path_and_file_url() {
+        let directory = std::env::current_dir().unwrap();
+        let path = directory.to_str().unwrap().to_owned();
+        let url = url::Url::from_directory_path(&directory)
+            .unwrap()
+            .to_string();
+        for source in [path, url] {
+            assert!(
+                detect_bundle(source.clone(), true, None).unwrap().is_some(),
+                "{source}"
+            );
+        }
+    }
 }
