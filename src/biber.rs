@@ -173,10 +173,10 @@ const ARTIFACTS: &[Artifact<'static>] = &[
         archive_kind: ArchiveKind::TarGz,
     },
     Artifact {
-        version: "2.23",
+        version: "2.24",
         platform: "windows-x86_64",
-        url: "https://downloads.sourceforge.net/project/biblatex-biber/biblatex-biber/2.23/binaries/Windows/biber-MSWIN64.zip",
-        archive_sha256: "2ffe45b8ba8400c31180140deb3cee52de1368fb6683da0846262594b942f1c7",
+        url: "https://mirrors.ctan.org/biblio/biber/biber-windows/biber-2.24-MSWIN64.zip",
+        archive_sha256: "a193328d1c550c5339643706a324546eef3397a3bd559b0e92d14182c5aabcb0",
         archive_kind: ArchiveKind::Zip,
     },
     Artifact {
@@ -422,6 +422,10 @@ pub(crate) fn biblatex_version(bcf: &[u8]) -> Option<String> {
 
 /// Versions of Biber for which upstream publishes compatible biblatex releases.
 pub(crate) fn compatible_biber_version(biblatex: &str) -> Option<&'static str> {
+    compatible_biber_version_for(biblatex, platform())
+}
+
+fn compatible_biber_version_for(biblatex: &str, platform: Option<&str>) -> Option<&'static str> {
     let minor = biblatex.strip_prefix("3.")?;
     let minor = minor.trim_end_matches(|ch: char| ch.is_ascii_alphabetic());
     match minor {
@@ -431,6 +435,9 @@ pub(crate) fn compatible_biber_version(biblatex: &str) -> Option<&'static str> {
         "20" => Some("2.20"),
         "21" => Some("2.21"),
         "22" => Some("2.22"),
+        // Biber 2.23 cannot start on Windows (plk/biber#580). Both 2.23 and
+        // 2.24 support biblatex 3.23 and its control-file format.
+        "23" if platform == Some("windows-x86_64") => Some("2.24"),
         "23" => Some("2.23"),
         _ => None,
     }
@@ -439,7 +446,8 @@ pub(crate) fn compatible_biber_version(biblatex: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        biblatex_version, compatible_biber_version, resolve_with_backend, ArchiveKind, Artifact,
+        biblatex_version, compatible_biber_version_for, resolve_with_backend, ArchiveKind,
+        Artifact, ARTIFACTS,
     };
     use anyhow::bail;
     use flate2::{write::GzEncoder, Compression};
@@ -535,10 +543,21 @@ mod tests {
 
     #[test]
     fn selects_matching_biber_release() {
-        assert_eq!(compatible_biber_version("3.17"), Some("2.17"));
-        assert_eq!(compatible_biber_version("3.22a"), Some("2.22"));
-        assert_eq!(compatible_biber_version("3.23"), Some("2.23"));
-        assert_eq!(compatible_biber_version("3.24"), None);
+        for (platform, release) in [
+            ("linux-x86_64-gnu", "2.23"),
+            ("macos-universal", "2.23"),
+            ("windows-x86_64", "2.24"),
+        ] {
+            let select = |version| compatible_biber_version_for(version, Some(platform));
+            assert_eq!(select("3.17"), Some("2.17"));
+            assert_eq!(select("3.22a"), Some("2.22"));
+            assert_eq!(select("3.23"), Some(release));
+            assert_eq!(select("3.23a"), Some(release));
+            assert_eq!(select("3.24"), None);
+            assert!(ARTIFACTS
+                .iter()
+                .any(|a| a.platform == platform && a.version == release));
+        }
     }
 
     #[test]
