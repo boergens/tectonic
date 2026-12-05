@@ -481,6 +481,43 @@ fn makeindex_index() {
     assert!(tempdir.path().join("makeindex_index.ilg").exists());
 }
 
+#[test]
+fn doc_index_style_requires_a_package_declaration() {
+    let fmt_arg = get_plain_format_arg();
+    for (load_doc, delimiter) in [(false, " MST "), (true, " DOC ")] {
+        let dir = setup_and_copy_files(&["makeindex_index.tex"]);
+        let path = dir.path();
+        // The small test bundle uses plain TeX. LaTeX's `\\ProvidesPackage`
+        // emits this log record when the package is actually loaded.
+        fs::write(
+            path.join("doc.sty"),
+            "\\immediate\\write-1{Package: doc test}",
+        )
+        .unwrap();
+        fs::write(path.join("gind.ist"), "delim_0 \" DOC \"").unwrap();
+        fs::write(path.join("makeindex_index.mst"), "delim_0 \" MST \"").unwrap();
+        let tex = path.join("makeindex_index.tex");
+        let source = fs::read_to_string(&tex).unwrap();
+        let load = if load_doc { "\\input doc.sty\n" } else { "" };
+        fs::write(
+            &tex,
+            format!(
+                "\\newread\\probe\\openin\\probe=doc.sty\\relax\\closein\\probe\n\
+                 \\immediate\\write-1{{Package: doc-extra test}}\n{load}{source}"
+            ),
+        )
+        .unwrap();
+
+        let output = run_tectonic(
+            path,
+            &[&fmt_arg, "--keep-intermediates", "makeindex_index.tex"],
+        );
+        success_or_panic(&output);
+        let index = fs::read_to_string(path.join("makeindex_index.ind")).unwrap();
+        assert!(index.contains(&format!("alpha{delimiter}1--3")), "{index}");
+    }
+}
+
 /// The index files are not results of the build: without
 /// `--keep-intermediates`, none of them is left behind.
 #[test]
