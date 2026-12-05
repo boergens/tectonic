@@ -1,0 +1,7 @@
+% An index that the document writes and never reads.
+\newwrite\idx
+\immediate\openout\idx=\jobname.idx\relax
+\immediate\write\idx{\string\indexentry{alpha}{1}}
+\immediate\closeout\idx
+Text.
+\bye

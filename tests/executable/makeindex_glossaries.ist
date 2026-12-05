@@ -1,0 +1,8 @@
+% A style in the manner of those that the glossaries package writes.
+keyword "\\glossaryentry"
+preamble ""
+postamble "\n"
+group_skip ""
+item_0 "\n\\entry{"
+delim_0 "}{"
+delim_t "}"
